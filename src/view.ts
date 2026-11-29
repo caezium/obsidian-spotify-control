@@ -26,6 +26,8 @@
  * 5th poll fetches devices, that's ~24 req/min, plenty of headroom.
  */
 
+import { PlayerTools } from './player-tools';
+import { PlaybackIntent } from './playback-intent';
 import { ItemView, Platform, WorkspaceLeaf, setIcon, Notice } from 'obsidian';
 import type SpotifyControlPlugin from './main';
 import type { SpotifyDevice, SpotifyEpisode, SpotifyTrack } from './api';
@@ -115,6 +117,24 @@ export class SpotifyView extends ItemView {
 	private lastState: PlaybackState = EMPTY_STATE;
 	private cachedDevices: SpotifyDevice[] = [];
 	private pollTick = 0;
+	private tools!: PlayerTools;
+	private playingIntent = new PlaybackIntent<boolean>();
+	private refreshRunning = false;
+	private refreshAgain = false;
+	private actionTail: Promise<unknown> = Promise.resolve();
+	refreshPlayback() {
+		const queue = this.plugin.queue.peek();
+		if (queue && this.currentPanel === 'queue' && this.queueScrollEl) this.renderQueueContent(queue.upcoming);
+		if (this.refreshRunning) { this.refreshAgain = true; return; }
+		if (!this.rootEl?.isConnected) return;
+		this.refreshRunning = true;
+		void this.poll().then(async () => {
+			if (this.currentPanel === 'queue') await this.fetchAndRenderQueue();
+		}).catch(() => {}).finally(() => {
+			this.refreshRunning = false;
+			if (this.refreshAgain) { this.refreshAgain = false; this.refreshPlayback(); }
+		});
+	}
 	private lastHeaderTrack = '';
 
 	// Polling state
@@ -271,6 +291,7 @@ export class SpotifyView extends ItemView {
 	}
 
 	async onClose() {
+		this.tools?.destroy();
 		this.stopPolling();
 		this.stopLocalProgress();
 		this.detachVisibilityListener();
@@ -278,6 +299,8 @@ export class SpotifyView extends ItemView {
 	}
 
 	onAuthChanged() {
+		this.tools.update('');
+		this.playingIntent = new PlaybackIntent<boolean>();
 		this.consecutivePollFailures = 0;
 		this.runUiAction(() => this.poll(), 'refresh after authentication');
 	}
@@ -298,7 +321,7 @@ export class SpotifyView extends ItemView {
 		// Includes inline action buttons (Log in / Open settings) so the user
 		// doesn't have to navigate away for first-time setup.
 		this.emptyEl = this.rootEl.createDiv({ cls: 'sc-empty' });
-		this.emptyEl.createDiv({ cls: 'sc-empty-icon', text: '🎵' });
+		setIcon(this.emptyEl.createDiv({ cls: 'sc-empty-icon' }), 'headphones');
 		this.emptyTextEl = this.emptyEl.createDiv({
 			cls: 'sc-empty-text',
 			text: 'Not connected.',
@@ -306,6 +329,7 @@ export class SpotifyView extends ItemView {
 		this.emptyActionsEl = this.emptyEl.createDiv({ cls: 'sc-empty-actions' });
 
 		// Main player container
+		this.tools = new PlayerTools(this.plugin, this.rootEl);
 		this.playerEl = this.rootEl.createDiv({ cls: 'sc-player' });
 
 		// Album art + lyrics/queue-panel container. The panels are sized the
@@ -393,6 +417,7 @@ export class SpotifyView extends ItemView {
 
 		// Track info
 		const infoEl = this.playerEl.createDiv({ cls: 'sc-info' });
+		this.playerEl.insertBefore(infoEl, artStack);
 		this.titleEl = infoEl.createDiv({ cls: 'sc-title' });
 		this.titleEl.addEventListener('click', () => {
 			const url = this.lastState.trackUrl;
@@ -400,12 +425,14 @@ export class SpotifyView extends ItemView {
 		});
 		this.artistEl = infoEl.createDiv({ cls: 'sc-artist' });
 		this.albumEl = infoEl.createDiv({ cls: 'sc-album' });
+		this.tools.attachTrackAction(infoEl);
 
 		// Seek bar
 		const seekRow = this.playerEl.createDiv({ cls: 'sc-seek-row' });
 		this.elapsedEl = seekRow.createSpan({ cls: 'sc-time', text: '0:00' });
 		this.seekBar = seekRow.createEl('input', { cls: 'sc-seek' });
 		this.seekBar.type = 'range';
+		this.seekBar.setAttr('aria-label', 'Playback position');
 		this.seekBar.min = '0';
 		this.seekBar.max = '100';
 		this.seekBar.value = '0';
@@ -428,6 +455,7 @@ export class SpotifyView extends ItemView {
 		});
 		this.seekBar.addEventListener('input', () => {
 			const pct = Number(this.seekBar.value);
+			this.setRangeValue(this.seekBar, pct);
 			const ms = Math.round((pct / 100) * this.lastState.durationMs);
 			this.elapsedEl.setText(formatTime(ms));
 		});
@@ -476,35 +504,41 @@ export class SpotifyView extends ItemView {
 		});
 		this.repeatBtn.addClass('sc-hide-in-hover-mode');
 
-		// Static (always-visible) lyrics + queue toggles for when
-		// hoverRevealControls is OFF. CSS shows/hides these vs the
-		// art-corner copies based on hover-mode class.
+		// Labeled navigation keeps content switching out of playback controls.
+		const panelNav = this.playerEl.createDiv({ cls: 'sc-panel-nav', attr: { 'aria-label': 'Player panels' } });
 		this.lyricsToggleBtnStatic = this.iconButton(
-			this.transportRowEl,
+			panelNav,
 			'mic-vocal',
 			'Show / hide lyrics',
 			() => this.togglePanel('lyrics'),
 		);
 		this.lyricsToggleBtnStatic.addClasses(['sc-show-when-static', 'sc-lyrics-toggle-static']);
+		this.lyricsToggleBtnStatic.setText('Lyrics');
 		this.queueToggleBtnStatic = this.iconButton(
-			this.transportRowEl,
+			panelNav,
 			'list-music',
 			'Show / hide queue',
 			() => this.togglePanel('queue'),
 		);
 		this.queueToggleBtnStatic.addClasses(['sc-show-when-static', 'sc-queue-toggle-static']);
+		this.queueToggleBtnStatic.setText('Queue');
+		this.tools.attachCapture(panelNav);
 
-		// Volume row
-		const volRow = this.playerEl.createDiv({ cls: 'sc-volume-row' });
+		// Device and volume share one quiet output row.
+		const outputRow = this.playerEl.createDiv({ cls: 'sc-output-row' });
+		this.buildDevicePicker(outputRow);
+		const volRow = outputRow.createDiv({ cls: 'sc-volume-row' });
 		setIcon(volRow.createSpan({ cls: 'sc-vol-icon' }), 'volume-1');
 		this.volumeBar = volRow.createEl('input', { cls: 'sc-volume' });
 		this.volumeBar.type = 'range';
+		this.volumeBar.setAttr('aria-label', 'Volume');
 		this.volumeBar.min = '0';
 		this.volumeBar.max = '100';
 		this.volumeBar.value = '50';
 		this.volumeBar.addEventListener('mousedown', () => {
 			this.volumingActive = true;
 		});
+		this.volumeBar.addEventListener('input', () => this.setRangeValue(this.volumeBar, Number(this.volumeBar.value)));
 		this.volumeBar.addEventListener('change', () => {
 			this.runUiAction(async () => {
 				const value = Number(this.volumeBar.value);
@@ -514,10 +548,8 @@ export class SpotifyView extends ItemView {
 			}, 'volume');
 		});
 
-		// Custom device picker (replaces native <select> for visual consistency
-		// with the rest of the plugin's controls and to support animations,
-		// custom hit areas, etc.).
-		this.buildDevicePicker();
+		this.playerEl.appendChild(panelNav);
+		this.playerEl.appendChild(this.lyricsBelowSlot);
 
 		// Status line — only for transient errors/offline indicators.
 		// The device name is shown by the device picker, no duplication.
@@ -656,8 +688,8 @@ export class SpotifyView extends ItemView {
 		return [btn, playIcon, pauseIcon];
 	}
 
-	private buildDevicePicker() {
-		const deviceRow = this.playerEl.createDiv({ cls: 'sc-device-row' });
+	private buildDevicePicker(parent: HTMLElement) {
+		const deviceRow = parent.createDiv({ cls: 'sc-device-row' });
 		setIcon(deviceRow.createSpan({ cls: 'sc-dev-icon' }), 'speaker');
 		this.deviceWrap = deviceRow.createDiv({ cls: 'sc-device-wrap' });
 		this.deviceButton = this.deviceWrap.createEl('button', {
@@ -780,11 +812,13 @@ export class SpotifyView extends ItemView {
 		// (no way to reveal prev/play/next). Force the class off on mobile
 		// regardless of the stored setting; the duplicate transport row below
 		// the art carries the controls.
-		this.rootEl.toggleClass('is-hover-mode', s.hoverRevealControls && !Platform.isMobile);
+		this.rootEl.toggleClass('is-hover-mode', s.hoverRevealControls && !Platform.isMobile && !s.compactPlayer);
+		this.rootEl.toggleClass('is-compact', s.compactPlayer);
+		if (this.playerEl.style.display !== 'none') this.playerEl.setCssStyles({ display: s.compactPlayer ? 'grid' : 'flex' });
 		this.rootEl.toggleClass('is-lyrics-enabled', s.enableLyrics);
 		this.rootEl.toggleClass('is-queue-enabled', s.enableQueue);
-		this.rootEl.toggleClass('is-progress-on-art', s.progressOnArt);
-		this.rootEl.toggleClass('is-volume-on-art', s.volumeOnArt);
+		this.rootEl.toggleClass('is-progress-on-art', s.progressOnArt && !s.compactPlayer);
+		this.rootEl.toggleClass('is-volume-on-art', s.volumeOnArt && !s.compactPlayer);
 
 		// Snap closed if the user disabled the feature behind the open panel.
 		if (
@@ -816,6 +850,8 @@ export class SpotifyView extends ItemView {
 			'is-active',
 			this.currentPanel === 'queue',
 		);
+		this.lyricsToggleBtnStatic?.setAttr('aria-pressed', String(this.currentPanel === 'lyrics'));
+		this.queueToggleBtnStatic?.setAttr('aria-pressed', String(this.currentPanel === 'queue'));
 	}
 
 	/**
@@ -825,7 +861,7 @@ export class SpotifyView extends ItemView {
 	 */
 	private applyLyricsPosition() {
 		if (!this.lyricsPanelEl || !this.lyricsBelowSlot) return;
-		const mode = this.plugin.settings.lyricsPosition;
+		const mode = this.plugin.settings.compactPlayer ? 'below' : this.plugin.settings.lyricsPosition;
 		this.rootEl.toggleClass('is-lyrics-replace', mode === 'replace');
 		this.rootEl.toggleClass('is-lyrics-below', mode === 'below');
 		const targetParent =
@@ -846,7 +882,8 @@ export class SpotifyView extends ItemView {
 	 * applyHoverModeClass() so the DOM reflects current settings at all times.
 	 */
 	private rebuildControlsOnArt() {
-		const s = this.plugin.settings;
+		const settings = this.plugin.settings;
+		const s = { progressOnArt: settings.progressOnArt && !settings.compactPlayer, volumeOnArt: settings.volumeOnArt && !settings.compactPlayer };
 
 		// Progress on art
 		if (s.progressOnArt && !this.artProgressEl) {
@@ -1015,7 +1052,7 @@ export class SpotifyView extends ItemView {
 			}
 			const isEpisode = episode !== null;
 			const state: PlaybackState = {
-				isPlaying: playback.is_playing,
+				isPlaying: this.playingIntent.reconcile(playback.is_playing),
 				trackName: item?.name ?? '',
 				artist:
 					track?.artists.map((artist) => artist.name).join(', ') ??
@@ -1068,6 +1105,8 @@ export class SpotifyView extends ItemView {
 
 	private render(state: PlaybackState, connected: boolean, hasDevices: boolean) {
 		this.lastState = state;
+		this.tools?.update(state.trackUri);
+		this.rootEl.toggleClass('is-action-pending', this.playingIntent.waiting);
 
 		// Tab title refresh (Obsidian only auto-calls getDisplayText on layout
 		// change; force it when the track actually changes).
@@ -1104,12 +1143,12 @@ export class SpotifyView extends ItemView {
 					'open Spotify web player',
 				);
 			});
-			this.playerEl.setCssStyles({ display: hasDevices ? 'flex' : 'none' });
+			this.playerEl.setCssStyles({ display: hasDevices ? (this.plugin.settings.compactPlayer ? 'grid' : 'flex') : 'none' });
 			return;
 		}
 
 		this.emptyEl.setCssStyles({ display: 'none' });
-		this.playerEl.setCssStyles({ display: 'flex' });
+		this.playerEl.setCssStyles({ display: this.plugin.settings.compactPlayer ? 'grid' : 'flex' });
 
 		// Album art
 		if (state.albumArtUrl) {
@@ -1150,6 +1189,9 @@ export class SpotifyView extends ItemView {
 		// Toggle the .is-episode class so CSS can swap the 15s skip buttons in
 		// (and the description panel takes over the lyrics slot).
 		this.rootEl.toggleClass('is-episode', state.isEpisode);
+		const panelLabel = state.isEpisode ? 'About' : 'Lyrics';
+		if (this.lyricsToggleBtnStatic.textContent !== panelLabel) this.lyricsToggleBtnStatic.setText(panelLabel);
+		this.lyricsToggleBtnStatic.setAttr('aria-label', state.isEpisode ? 'Show / hide episode details' : 'Show / hide lyrics');
 		// When transitioning out of an episode, clear the cached description
 		// so the next episode (or the no-podcast placeholder) repaints.
 		if (!state.isEpisode && this.lastRenderedEpisodeDesc !== null) {
@@ -1164,6 +1206,8 @@ export class SpotifyView extends ItemView {
 		// Play/pause icons — only flip when state changed.
 		if (prev.isPlaying !== state.isPlaying) {
 			this.playBtn.toggleClass('is-playing', state.isPlaying);
+			this.playBtn.setAttr('aria-label', state.isPlaying ? 'Pause' : 'Play');
+			this.overlayPlayBtn.setAttr('aria-label', state.isPlaying ? 'Pause' : 'Play');
 			this.playIconEl.toggleClass('sc-icon-visible', !state.isPlaying);
 			this.pauseIconEl.toggleClass('sc-icon-visible', state.isPlaying);
 			this.overlayPlayBtn.toggleClass('is-playing', state.isPlaying);
@@ -1175,7 +1219,7 @@ export class SpotifyView extends ItemView {
 		// Seek bar (unless user is dragging or in grace period)
 		if (!this.seekingActive) {
 			const pct = state.durationMs ? (state.progressMs / state.durationMs) * 100 : 0;
-			this.seekBar.value = String(pct);
+			this.setRangeValue(this.seekBar, pct);
 			this.elapsedEl.setText(formatTime(state.progressMs));
 			this.totalEl.setText(formatTime(state.durationMs));
 		}
@@ -1187,10 +1231,10 @@ export class SpotifyView extends ItemView {
 				PENDING_VOLUME_MATCH_TOLERANCE
 			) {
 				this.pendingVolume = null;
-				this.volumeBar.value = String(state.volumePercent);
+				this.setRangeValue(this.volumeBar, state.volumePercent);
 			}
 		} else if (!this.volumingActive) {
-			this.volumeBar.value = String(state.volumePercent);
+			this.setRangeValue(this.volumeBar, state.volumePercent);
 		}
 
 		// Active state — gate on actual change.
@@ -1275,7 +1319,7 @@ export class SpotifyView extends ItemView {
 	 * Preserves user's open/scroll state mid-poll.
 	 */
 	private populateDevices(devices: SpotifyDevice[], activeId: string | null) {
-		const sig = devices.map((d) => `${d.id}:${d.is_active ? '1' : '0'}`).join('|');
+		const sig = devices.map((d) => `${d.id}:${d.name}:${d.id === activeId ? '1' : '0'}`).join('|');
 		const prevSig = this.devicePopover.dataset.sig ?? '';
 		if (sig === prevSig) return;
 		this.devicePopover.dataset.sig = sig;
@@ -1320,6 +1364,11 @@ export class SpotifyView extends ItemView {
 
 	// ── Smooth progress between polls ───────────────────────────────────────
 
+	private setRangeValue(input: HTMLInputElement, value: number) {
+		input.value = String(value);
+		input.style.setProperty('--sc-range-fill', `${Math.max(0, Math.min(100, value))}%`);
+	}
+
 	private startLocalProgress(baseMs: number) {
 		this.stopLocalProgress();
 		if (document.visibilityState === 'hidden') return;
@@ -1340,7 +1389,7 @@ export class SpotifyView extends ItemView {
 			this.elapsedEl.setText(formatTime(ms));
 			if (this.lastState.durationMs) {
 				const pct = (ms / this.lastState.durationMs) * 100;
-				this.seekBar.value = String(pct);
+				this.setRangeValue(this.seekBar, pct);
 				if (this.artProgressFillEl) {
 					this.artProgressFillEl.style.width = `${pct}%`;
 				}
@@ -1404,11 +1453,16 @@ export class SpotifyView extends ItemView {
 				return;
 			}
 		}
-		if (this.lastState.isPlaying) {
-			await this.callDirect(() => this.plugin.api.pause(), 'pause');
-		} else {
-			await this.callDirect(() => this.plugin.api.play(), 'play');
-		}
+		const before = this.lastState.isPlaying;
+		const next = !before;
+		const revision = this.playingIntent.begin(next);
+		this.render({ ...this.lastState, isPlaying: next }, true, true);
+		if (next) this.startLocalProgress(this.lastState.progressMs); else this.stopLocalProgress();
+		const action = this.actionTail.catch(() => {}).then(() => next ? this.plugin.api.play() : this.plugin.api.pause());
+		this.actionTail = action;
+		try { await action; this.playingIntent.acknowledge(revision); this.refreshPlayback(); }
+		catch (error: unknown) { this.playingIntent.fail(revision); this.render({ ...this.lastState, isPlaying: this.playingIntent.reconcile(before) }, true, true); new Notice(`Playback change failed: ${errorMessage(error)}`); }
+
 	}
 
 	private async callDirect(fn: () => Promise<unknown>, label: string) {
@@ -1466,8 +1520,7 @@ export class SpotifyView extends ItemView {
 	}
 
 	private async fetchAndRenderQueue() {
-		this.queueScrollEl.empty();
-		this.queueScrollEl.createDiv({ cls: 'sc-queue-status', text: 'Loading queue…' });
+		if (!this.queueScrollEl.children.length) this.queueScrollEl.createDiv({ cls: 'sc-queue-status', text: 'Loading queue…' });
 		try {
 			const snap = await this.plugin.queue.get(
 				/* force */ true,
@@ -1486,7 +1539,7 @@ export class SpotifyView extends ItemView {
 	}
 
 	private renderQueueContent(items: QueueItem[]) {
-		const sig = items.map((i) => i.uri).join('|');
+		const sig = items.map((i) => `${i.uri}:${i.pending ?? false}`).join('|');
 		if (sig === this.queueLoadedSig) return;
 		this.queueLoadedSig = sig;
 		this.queueScrollEl.empty();
@@ -1504,7 +1557,8 @@ export class SpotifyView extends ItemView {
 			if (item.imageUrl) preloadImage(item.imageUrl);
 		}
 		for (const item of items) {
-			const row = this.queueScrollEl.createDiv({ cls: 'sc-queue-item' });
+			const row = this.queueScrollEl.createEl('button', { cls: 'sc-queue-item', attr: { 'aria-label': `Play ${item.name}` } });
+			row.disabled = item.pending ?? false;
 			if (item.imageUrl) {
 				const img = row.createEl('img', { cls: 'sc-queue-thumb' });
 				img.src = item.imageUrl;
@@ -1516,7 +1570,7 @@ export class SpotifyView extends ItemView {
 			body.createDiv({ cls: 'sc-queue-sub', text: item.artist });
 			row.createSpan({
 				cls: 'sc-queue-duration',
-				text: formatTime(item.durationMs),
+				text: item.pending ? 'Adding…' : formatTime(item.durationMs),
 			});
 			// Clicking a queue track plays it WITHIN the current context
 			// (playlist/album/etc.) so the rest of the queue keeps playing

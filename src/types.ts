@@ -7,6 +7,7 @@
 
 export interface SpotifyAccessToken {
 	access_token: string;
+	scope?: string;
 	token_type: string;
 	expires_in: number;
 	refresh_token: string;
@@ -18,7 +19,19 @@ export interface SpotifyAccessToken {
 	expires_at?: number;
 }
 
+export interface QuickAccessItem {
+	uri: string;
+	name: string;
+	subtitle: string;
+}
+
 export interface SpotifyControlSettings {
+	compactPlayer: boolean;
+	quickPins: QuickAccessItem[];
+	quickRecent: QuickAccessItem[];
+	libraryEnabled: boolean;
+	soloistPath: string;
+	soloistAutoStart: boolean;
 	/** Spotify Developer app client ID. PKCE flow — no secret needed. */
 	clientId: string;
 
@@ -93,6 +106,12 @@ export interface SpotifyControlSettings {
 }
 
 export const DEFAULT_SETTINGS: SpotifyControlSettings = {
+	compactPlayer: true,
+	quickPins: [],
+	quickRecent: [],
+	libraryEnabled: false,
+	soloistPath: '',
+	soloistAutoStart: false,
 	clientId: '',
 	tokens: null,
 	pollIntervalMs: 3000,
@@ -103,7 +122,7 @@ export const DEFAULT_SETTINGS: SpotifyControlSettings = {
 		'# {{name}}\n\n> [!music]\n> [{{name}} — {{artist}}]({{url}})\n\n',
 	lyricsInsertTemplate: '## Lyrics\n\n{{lyrics}}',
 	lyricsFolder: 'Media/Lyrics',
-	hoverRevealControls: true,
+	hoverRevealControls: false,
 	enableLyrics: true,
 	lyricsPosition: 'below',
 	enableQueue: true,

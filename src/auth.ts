@@ -94,7 +94,8 @@ export class SpotifyAuth {
 		url.searchParams.set('response_type', 'code');
 		url.searchParams.set('client_id', clientId);
 		url.searchParams.set('redirect_uri', REDIRECT_URI);
-		url.searchParams.set('scope', SCOPES);
+		url.searchParams.set('scope', this.plugin.settings.libraryEnabled
+			? `${SCOPES} user-library-read user-library-modify` : SCOPES);
 		url.searchParams.set('state', state);
 		url.searchParams.set('code_challenge_method', 'S256');
 		url.searchParams.set('code_challenge', codeChallenge);
@@ -131,12 +132,13 @@ export class SpotifyAuth {
 			return;
 		}
 
+		const pending = this.pending;
 		const body = new URLSearchParams({
 			grant_type: 'authorization_code',
 			code,
 			redirect_uri: REDIRECT_URI,
 			client_id: this.plugin.settings.clientId,
-			code_verifier: this.pending.codeVerifier,
+			code_verifier: pending.codeVerifier,
 		}).toString();
 
 		try {
@@ -147,6 +149,7 @@ export class SpotifyAuth {
 				body,
 				throw: false,
 			});
+			if (this.pending !== pending) return;
 			if (resp.status >= 400) {
 				new Notice(`Spotify token exchange failed: ${resp.status}`);
 				console.error('[spotify-control] token exchange', resp.status, resp.text);
@@ -155,14 +158,15 @@ export class SpotifyAuth {
 			const data = resp.json as SpotifyAccessToken;
 			data.expires_at = Date.now() + data.expires_in * 1000;
 			this.plugin.settings.tokens = data;
+			this.plugin.onAuthChanged();
 			await this.plugin.saveSettings();
+			if (this.plugin.settings.tokens !== data) return;
 
 			this.consecutiveRefreshFailures = 0;
 			this.scheduleRefresh(data);
 			new Notice('Spotify connected.');
-			this.plugin.onAuthChanged();
 		} finally {
-			this.pending = null;
+			if (this.pending === pending) this.pending = null;
 		}
 	}
 
@@ -216,11 +220,14 @@ export class SpotifyAuth {
 				throw: false,
 			});
 		} catch (e) {
+			if (this.plugin.settings.tokens !== tokens) return;
 			// Network error — transient. Back off and retry.
 			console.error('[spotify-control] refresh network error', e);
 			this.scheduleBackoffRetry();
 			return;
 		}
+		// Logout or a new login takes precedence over any older token request.
+		if (this.plugin.settings.tokens !== tokens) return;
 		if (resp.status >= 500) {
 			console.error('[spotify-control] refresh 5xx', resp.status, resp.text);
 			this.scheduleBackoffRetry();
@@ -235,42 +242,52 @@ export class SpotifyAuth {
 			);
 			this.clearTimer();
 			this.plugin.settings.tokens = null;
+			this.plugin.onAuthChanged();
 			await this.plugin.saveSettings();
+			if (this.plugin.settings.tokens) return;
 			
 			this.consecutiveRefreshFailures = 0;
 			new Notice(
 				'Spotify session expired and re-login is required (settings → Spotify Control → log in).',
 				15_000,
 			);
-			this.plugin.onAuthChanged();
 			return;
 		}
 		const data = resp.json as SpotifyAccessToken;
 		// Spotify may not return a new refresh_token on every refresh — keep the old one.
 		if (!data.refresh_token) data.refresh_token = tokens.refresh_token;
+		if (!data.scope) data.scope = tokens.scope;
 		data.expires_at = Date.now() + data.expires_in * 1000;
 		this.plugin.settings.tokens = data;
 		await this.plugin.saveSettings();
+		if (this.plugin.settings.tokens !== data) return;
 		
 		this.consecutiveRefreshFailures = 0;
 		this.scheduleRefresh(data);
 	}
 
 	async logout() {
+		const tokens = this.plugin.settings.tokens;
+		this.pending = null;
 		this.clearTimer();
+		this.plugin.settings.tokens = null;
+		this.plugin.settings.quickRecent = [];
+		this.plugin.settings.quickPins = [];
+		this.consecutiveRefreshFailures = 0;
+		this.plugin.onAuthChanged();
 		// Best-effort token revocation on Spotify's side. PKCE clients can
 		// revoke their refresh token via the /api/token/revoke endpoint; this
 		// makes the token unusable even if the data.json leaks AFTER logout.
 		// Fire-and-forget — if Spotify is unreachable or doesn't accept the
 		// request, we still clear local state.
-		const tokens = this.plugin.settings.tokens;
 		if (tokens?.refresh_token) {
 			this.revokeRefreshTokenBestEffort(tokens.refresh_token);
 		}
-		this.plugin.settings.tokens = null;
-		this.consecutiveRefreshFailures = 0;
-		await this.plugin.saveSettings();
-		this.plugin.onAuthChanged();
+		const cleanup = this.plugin.soloist.forget().catch(() => {
+			new Notice('Spotify disconnected, but Soloist pairing files could not be removed. Check file permissions, then retry forget pairing in playback settings.', 15000);
+		});
+		try { await this.plugin.saveSettings(); }
+		finally { await cleanup; }
 		new Notice('Spotify disconnected.');
 	}
 

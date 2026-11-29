@@ -11,8 +11,18 @@
 		"importHelpers": true,
 		"isolatedModules": true,
 		"strictNullChecks": true,
-		"types": [],
-		"lib": ["DOM", "ES5", "ES6", "ES7", "ES2018"]
+		"types": [
+			"node"
+		],
+		"lib": [
+			"DOM",
+			"ES5",
+			"ES6",
+			"ES7",
+			"ES2018"
+		]
 	},
-	"include": ["src/**/*.ts"]
+	"include": [
+		"src/**/*.ts"
+	]
 }

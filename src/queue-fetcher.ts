@@ -11,6 +11,7 @@ import type { QueueFetcher } from './queue';
 
 export function makeQueueFetcher(plugin: SpotifyControlPlugin): QueueFetcher {
 	return async () => {
+		if (plugin.soloist.active) return { status: 200, json: await plugin.soloist.queue() };
 		const token = plugin.settings.tokens?.access_token;
 		if (!token) return { status: 401 };
 		// additional_types=episode is required for podcast episodes to show up

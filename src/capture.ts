@@ -188,3 +188,11 @@ export function addCapturePathSuffix(path: string, index: number): string {
 	const extensionStart = dot > slash ? dot : path.length;
 	return `${path.slice(0, extensionStart)} (${index})${path.slice(extensionStart)}`;
 }
+
+/** Keep generated callouts/headings from joining the text around the cursor. */
+export function separateCaptureBlock(text: string, before: string, after: string): string {
+	if (!/^(?:>\s|#{1,6}\s|```|~~~)/.test(text.trimStart())) return text;
+	const prefix = !before || /\n[\t ]*\n$/.test(before) ? '' : before.endsWith('\n') ? '\n' : '\n\n';
+	const suffix = !after || /^\n[\t ]*\n/.test(after) ? '' : after.startsWith('\n') ? '\n' : '\n\n';
+	return prefix + text + suffix;
+}

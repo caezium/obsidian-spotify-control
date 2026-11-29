@@ -7,6 +7,9 @@ node_modules/
 # Local supply-chain scan reports
 .scguard/
 
+# Local verification logs, screenshots and review packages.
+/artifacts/
+
 # Editor noise
 .DS_Store
 *.log

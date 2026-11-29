@@ -7,6 +7,7 @@
 
 import {
 	MarkdownView,
+	type Command,
 	normalizePath,
 	Notice,
 	TFile,
@@ -21,6 +22,7 @@ import {
 	lyricsExportFile,
 	lyricsForInsertion,
 	settleCaptureTarget,
+	separateCaptureBlock,
 	withCaptureIdentity,
 	withLyricsVariables,
 } from './capture';
@@ -37,6 +39,10 @@ export function registerCaptureCommands(
 	plugin: SpotifyControlPlugin,
 	requireAuth: RequireAuth,
 ): void {
+	const addCommand = (command: Command) => {
+		if (command.callback) plugin.captureActions.set(command.id, command.callback);
+		plugin.addCommand(command);
+	};
 	const guarded =
 		(failureLabel: string, action: () => Promise<void>) => async (): Promise<void> => {
 			if (!requireAuth()) return;
@@ -47,7 +53,7 @@ export function registerCaptureCommands(
 			}
 		};
 
-	plugin.addCommand({
+	addCommand({
 		id: 'insert-now-playing',
 		name: 'Insert now-playing into note',
 		callback: guarded('Insert failed', async () => {
@@ -64,7 +70,7 @@ export function registerCaptureCommands(
 		}),
 	});
 
-	plugin.addCommand({
+	addCommand({
 		id: 'create-now-playing-note',
 		name: 'Create note from now playing',
 		callback: guarded('Create note failed', async () => {
@@ -106,7 +112,7 @@ export function registerCaptureCommands(
 		}),
 	});
 
-	plugin.addCommand({
+	addCommand({
 		id: 'insert-now-playing-lyrics',
 		name: 'Insert now-playing lyrics into note',
 		callback: guarded('Insert lyrics failed', async () => {
@@ -125,7 +131,7 @@ export function registerCaptureCommands(
 		}),
 	});
 
-	plugin.addCommand({
+	addCommand({
 		id: 'copy-now-playing-lyrics',
 		name: 'Copy now-playing lyrics',
 		callback: guarded('Copy lyrics failed', async () => {
@@ -136,7 +142,7 @@ export function registerCaptureCommands(
 		}),
 	});
 
-	plugin.addCommand({
+	addCommand({
 		id: 'save-now-playing-lyrics',
 		name: 'Save now-playing lyrics file',
 		callback: guarded('Save lyrics failed', async () => {
@@ -262,7 +268,17 @@ async function insertIntoActiveNote(
 		new Notice('No active Markdown note. Open the target note and try again.');
 		return;
 	}
-	view.editor.replaceSelection(text);
+	// Reading view exposes an inactive editor whose changes aren't saved.
+	// Switch the same note to editing mode before touching its selection.
+	if (view.getMode() === 'preview') {
+		await view.setState({ ...view.getState(), mode: 'source' }, { history: false });
+	}
+	const editor = view.editor;
+	const from = editor.getCursor('from');
+	const to = editor.getCursor('to');
+	const before = editor.getRange({ line: Math.max(0, from.line - 1), ch: 0 }, from);
+	const after = editor.getRange(to, { line: Math.min(editor.lastLine(), to.line + 1), ch: editor.getLine(Math.min(editor.lastLine(), to.line + 1)).length });
+	editor.replaceSelection(separateCaptureBlock(text, before, after));
 }
 
 async function resolveNowPlayingNote(

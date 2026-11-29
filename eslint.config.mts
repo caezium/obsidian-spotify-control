@@ -36,6 +36,9 @@ export default defineConfig(
 				{
 					brands: [
 						'Spotify Control',
+						'Soloist',
+						'Spotify Premium',
+						'Spotify Connect',
 						'Spotify',
 						'Obsidian',
 						'LRCLIB',

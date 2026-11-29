@@ -3,16 +3,12 @@
  *
  * Uses Obsidian's SuggestModal so it feels like the command palette.
  * Debounces input by 250ms to avoid hammering /search.
- * Results mix tracks + albums + playlists + episodes + shows. Selecting
- * prompts play-now vs add-to-queue for items that play as a single URI
- * (tracks, episodes). Items that play as contexts (albums, playlists,
- * shows) always "play now".
- *
- * Reads use the SDK (returns proper JSON). Writes (play, queue) go through
- * plugin.api to avoid the SDK's 204 deserialize bug.
+ * Results mix tracks + albums + playlists + episodes + shows, with direct
+ * Play, Queue and Pin actions. Enter plays; Shift+Enter queues a track or
+ * episode. All requests use the plugin's playback/API adapter.
  */
 
-import { App, Modal, Notice, SuggestModal, Setting } from 'obsidian';
+import { App, Notice, SuggestModal, setIcon } from 'obsidian';
 import type SpotifyControlPlugin from './main';
 import { errorMessage } from './util';
 
@@ -50,8 +46,14 @@ export class SpotifySearchModal extends SuggestModal<Result> {
 	constructor(app: App, plugin: SpotifyControlPlugin) {
 		super(app);
 		this.plugin = plugin;
+		this.modalEl.addClass('sc-search-modal');
 		this.setPlaceholder('Search Spotify — tracks, albums, playlists, podcasts…');
 		this.emptyStateText = 'No results.';
+		this.scope.register(['Shift'], 'Enter', () => {
+			this.resultContainerEl.querySelector<HTMLButtonElement>('.is-selected [data-action=Queue]')?.click();
+			return false;
+		});
+		this.setInstructions([{ command: '↵', purpose: 'play' }, { command: 'shift ↵', purpose: 'queue song' }, { command: 'esc', purpose: 'close' }]);
 	}
 
 	/**
@@ -160,83 +162,35 @@ export class SpotifySearchModal extends SuggestModal<Result> {
 		body.createDiv({ cls: 'sc-search-sub', text: item.subtitle });
 		const kindEl = el.createDiv({ cls: 'sc-search-kind', text: item.kind });
 		kindEl.addClass(`sc-kind-${item.kind}`);
-	}
-
-	onChooseSuggestion(item: Result): void {
-		this.chooseSuggestion(item).catch((error: unknown) => {
-			console.error('[spotify-control] choose search result failed', error);
-			new Notice(`Couldn't play: ${errorMessage(error)}`);
-		});
-	}
-
-	private async chooseSuggestion(item: Result): Promise<void> {
-		if (!this.plugin.settings.tokens) return;
-		// Items that play as a single URI (tracks, episodes) get the
-		// play-now-vs-add-to-queue prompt. Items that play as a context
-		// (albums, playlists, shows) just play now.
-		if (PLAY_SHAPE[item.kind] === 'uri') {
-			new TrackActionModal(this.app, item, this.plugin).open();
-		} else {
-			await this.plugin.api.play({ contextUri: item.uri });
-			new Notice(`Playing ${item.kind}: ${item.name}`);
+		const actions = el.createDiv({ cls: 'sc-search-actions' });
+		for (const action of ['Play', ...(PLAY_SHAPE[item.kind] === 'uri' ? ['Queue'] : []), 'Pin']) {
+			const button = actions.createEl('button', { attr: { 'aria-label': `${action} ${item.name}`, title: action } });
+			setIcon(button, action === 'Play' ? 'play' : action === 'Queue' ? 'list-plus' : 'pin');
+			button.dataset.action = action;
+			button.addEventListener('mousedown', (event) => { event.preventDefault(); event.stopPropagation(); });
+			button.addEventListener('click', (event) => {
+				event.preventDefault(); event.stopPropagation();
+				void this.act(item, action).catch((error: unknown) => new Notice(errorMessage(error)));
+			});
 		}
+
 	}
+
+	onChooseSuggestion(item: Result, event: MouseEvent | KeyboardEvent): void {
+		void this.act(item, event.shiftKey && PLAY_SHAPE[item.kind] === 'uri' ? 'Queue' : 'Play')
+			.catch((error: unknown) => new Notice(errorMessage(error)));
+	}
+
+	private async act(item: Result, action: string) {
+		if (action === 'Pin') { await this.plugin.pinItem(item); new Notice(`Pinned: ${item.name}`); }
+		else if (action === 'Queue') { await this.plugin.enqueueItem(item); new Notice(`Queued: ${item.name}`); }
+		else { await this.plugin.playItem(item); this.close(); }
+	}
+
 }
 
 /** Tight ellipsis truncation for episode descriptions. */
 function truncate(s: string, max: number): string {
 	if (s.length <= max) return s;
 	return s.slice(0, max - 1).replace(/\s+$/, '') + '…';
-}
-
-class TrackActionModal extends Modal {
-	private track: Result;
-	private plugin: SpotifyControlPlugin;
-
-	constructor(app: App, track: Result, plugin: SpotifyControlPlugin) {
-		super(app);
-		this.track = track;
-		this.plugin = plugin;
-	}
-
-	onOpen() {
-		const { contentEl } = this;
-		contentEl.createEl('h3', { text: this.track.name });
-		contentEl.createEl('p', { text: this.track.subtitle });
-		new Setting(contentEl)
-			.addButton((b) =>
-				b
-					.setButtonText('Play now')
-					.setCta()
-					.onClick(async () => {
-						await this.act('play');
-						this.close();
-					}),
-			)
-			.addButton((b) =>
-				b.setButtonText('Add to queue').onClick(async () => {
-					await this.act('queue');
-					this.close();
-				}),
-			);
-	}
-
-	async act(kind: 'play' | 'queue') {
-		if (!this.plugin.settings.tokens) return;
-		try {
-			if (kind === 'play') {
-				await this.plugin.api.play({ uris: [this.track.uri] });
-				new Notice(`Playing: ${this.track.name}`);
-			} else {
-				await this.plugin.api.queue(this.track.uri);
-				new Notice(`Queued: ${this.track.name}`);
-			}
-		} catch (error: unknown) {
-			new Notice(`Failed: ${errorMessage(error)}`);
-		}
-	}
-
-	onClose() {
-		this.contentEl.empty();
-	}
 }

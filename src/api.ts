@@ -289,6 +289,16 @@ export class SpotifyDirectApi {
 		});
 	}
 
+	async isSaved(uri: string): Promise<boolean> {
+		const result: unknown = await this.request({ method: 'GET', path: '/me/library/contains', query: { uris: uri } });
+		if (!Array.isArray(result) || typeof result[0] !== 'boolean') throw new Error('Spotify returned an invalid saved state.');
+		return result[0];
+	}
+
+	setSaved(uri: string, saved: boolean): Promise<unknown> {
+		return this.request({ method: saved ? 'PUT' : 'DELETE', path: '/me/library', query: { uris: uri } });
+	}
+
 	// ── Auto-transfer wrapper ───────────────────────────────────────────────
 
 	/**

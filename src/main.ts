@@ -24,6 +24,11 @@ import {
 import type { SettingDefinitionItem } from 'obsidian';
 import { SpotifyAuth } from './auth';
 import { SpotifyDirectApi } from './api';
+import { PlaybackApi } from './playback-api';
+import { SoloistManager } from './soloist';
+import { ListeningSettingsModal } from './listening-settings';
+import { rememberItem, validQuickItems } from './quick-access';
+import type { QuickAccessItem } from './types';
 import { SpotifyView, SPOTIFY_VIEW_TYPE } from './view';
 import { registerCommands } from './commands';
 import { SecureStorage, StoredSecret } from './secure-storage';
@@ -70,7 +75,10 @@ const SPOTIFY_SETUP_DESCRIPTION =
 export default class SpotifyControlPlugin extends Plugin {
 	settings!: SpotifyControlSettings;
 	auth!: SpotifyAuth;
-	api!: SpotifyDirectApi;
+	api!: PlaybackApi;
+	webApi!: SpotifyDirectApi;
+	soloist!: SoloistManager;
+	captureActions = new Map<string, () => unknown>();
 	secure!: SecureStorage;
 	lyrics!: LyricsService;
 	queue!: QueueService;
@@ -81,7 +89,11 @@ export default class SpotifyControlPlugin extends Plugin {
 		await this.loadSettings();
 
 		this.auth = new SpotifyAuth(this);
-		this.api = new SpotifyDirectApi(this);
+		this.webApi = new SpotifyDirectApi(this);
+		this.soloist = new SoloistManager(this);
+		// A full Electron window reload can bypass the plugin unload hook.
+		this.registerDomEvent(window, 'beforeunload', () => { void this.soloist.stop(); });
+		this.api = new PlaybackApi(this, this.soloist);
 		this.lyrics = new LyricsService(obsidianLyricsFetcher);
 		this.queue = new QueueService(makeQueueFetcher(this));
 
@@ -108,10 +120,14 @@ export default class SpotifyControlPlugin extends Plugin {
 		this.addSettingTab(this.settingTab);
 
 		await this.auth.restore();
+		if (this.settings.soloistAutoStart && this.auth.isAuthed) {
+			void this.soloist.start().catch(() => new Notice(this.soloist.status));
+		}
 	}
 
 	onunload() {
 		this.auth?.onUnload();
+		void this.soloist?.stop();
 	}
 
 	async loadSettings() {
@@ -132,6 +148,8 @@ export default class SpotifyControlPlugin extends Plugin {
 		}
 
 		this.settings = { ...DEFAULT_SETTINGS, ...rest, tokens };
+		this.settings.quickPins = validQuickItems(this.settings.quickPins);
+		this.settings.quickRecent = validQuickItems(this.settings.quickRecent);
 
 		// Persist if we migrated legacy fields, upgraded encryption, OR the
 		// stored token failed to decrypt (clear it so re-login can save fresh).
@@ -157,8 +175,45 @@ export default class SpotifyControlPlugin extends Plugin {
 		await this.saveData(disk);
 	}
 
+	get hasLibraryAccess(): boolean {
+		const scopes = this.settings.tokens?.scope?.split(' ') ?? [];
+		return scopes.includes('user-library-read') && scopes.includes('user-library-modify');
+	}
+
+	openListeningSettings() { new ListeningSettingsModal(this).open(); }
+
+	async pinItem(item: QuickAccessItem, pinned = true) {
+		this.settings.quickPins = pinned ? rememberItem(this.settings.quickPins, item, 30)
+			: this.settings.quickPins.filter((old) => old.uri !== item.uri);
+		await this.saveSettings();
+	}
+
+	async playItem(item: QuickAccessItem) {
+		if (/^spotify:(track|episode):/.test(item.uri)) await this.api.play({ uris: [item.uri] });
+		else await this.api.play({ contextUri: item.uri });
+		this.settings.quickRecent = rememberItem(this.settings.quickRecent, item);
+		await this.saveSettings();
+		this.notifyPlaybackChanged();
+	}
+
+	async enqueueItem(item: QuickAccessItem) {
+		const pending = this.queue.addPending({ ...item, artist: item.subtitle, album: '', imageUrl: null, durationMs: 0,
+			kind: item.uri.startsWith('spotify:episode:') ? 'episode' : 'track' });
+		this.notifyPlaybackChanged();
+		try { await this.api.queue(item.uri); }
+		finally { this.queue.finishPending(pending); this.notifyPlaybackChanged(); }
+	}
+
+	notifyPlaybackChanged() {
+		this.app.workspace.getLeavesOfType(SPOTIFY_VIEW_TYPE).forEach((leaf) => {
+			if (leaf.view instanceof SpotifyView) leaf.view.refreshPlayback();
+		});
+	}
+
 	/** Called by SpotifyAuth after login/logout so the view can refresh. */
 	onAuthChanged() {
+		if (this.auth.isAuthed) this.soloist.invalidateAccount();
+		else void this.soloist.stop();
 		this.app.workspace
 			.getLeavesOfType(SPOTIFY_VIEW_TYPE)
 			.forEach((leaf) => (leaf.view as SpotifyView).onAuthChanged?.());
@@ -197,7 +252,10 @@ export default class SpotifyControlPlugin extends Plugin {
 			if (leaf)
 				await leaf.setViewState({ type: SPOTIFY_VIEW_TYPE, active: true });
 		}
-		if (leaf) workspace.setActiveLeaf(leaf, { focus: true });
+		if (leaf) {
+			if (requireApiVersion('1.7.2')) await workspace.revealLeaf(leaf);
+			else { workspace.setActiveLeaf(leaf, { focus: true }); workspace.rightSplit.expand(); }
+		}
 	}
 
 	/**
@@ -250,6 +308,7 @@ class SpotifyControlSettingTab extends PluginSettingTab {
 	 */
 	getSettingDefinitions(): SettingDefinitionItem[] {
 		return [
+			{ name: 'Listening and local playback', desc: 'Compact player, library access and optional Spotify Soloist.', render: (setting) => { setting.addButton((b) => b.setButtonText('Configure').onClick(() => this.plugin.openListeningSettings())); } },
 			{
 				name: 'Setup',
 				desc: SPOTIFY_SETUP_DESCRIPTION,
@@ -552,6 +611,7 @@ class SpotifyControlSettingTab extends PluginSettingTab {
 		const { containerEl } = this;
 		containerEl.empty();
 
+		new Setting(containerEl).setName('Listening and local playback').addButton((b) => b.setButtonText('Configure').onClick(() => this.plugin.openListeningSettings()));
 		this.renderSetupHelp(containerEl);
 
 		// Mobile is best-effort: the architecture is cross-platform but the

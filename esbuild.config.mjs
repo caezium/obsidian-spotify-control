@@ -34,6 +34,8 @@ const context = await esbuild.context({
 	],
 	format: "cjs",
 	target: "es2018",
+	// Obsidian evaluates CJS plugins in its renderer; native imports must use require.
+	supported: { "dynamic-import": false },
 	logLevel: "info",
 	sourcemap: prod ? false : "inline",
 	treeShaking: true,

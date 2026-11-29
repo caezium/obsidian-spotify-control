@@ -226,3 +226,15 @@ test('addCapturePathSuffix: adds a numeric suffix before the extension', () => {
 		'Media/Lucy Dacus - Night Shift (2).md',
 	);
 });
+
+
+test('capture blocks keep callouts and headings separate from surrounding prose', async () => {
+ const { separateCaptureBlock } = await import('../src/capture');
+ assert.equal(separateCaptureBlock('> [!music] Now playing', 'End of lyrics', 'Next paragraph'), '\n\n> [!music] Now playing\n\n');
+ assert.equal(separateCaptureBlock('## Lyrics\nWords', 'Paragraph\n', '\nNext'), '\n## Lyrics\nWords\n');
+});
+test('capture preserves blank lines and inline custom templates', async () => {
+ const { separateCaptureBlock } = await import('../src/capture');
+ assert.equal(separateCaptureBlock('> Song', 'Before\n\n', '\n\nAfter'), '> Song');
+ assert.equal(separateCaptureBlock('[Song](https://example.com)', 'Before', 'After'), '[Song](https://example.com)');
+});

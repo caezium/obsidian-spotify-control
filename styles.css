@@ -2,8 +2,8 @@
  * spotify-control plugin styles.
  *
  * Theme-friendly: uses Obsidian CSS variables so light/dark/custom themes
- * inherit cleanly. Layout inspired by Sleeve: cover-art-centric, with
- * controls revealed on hover when in hover-reveal mode.
+ * inherit cleanly. Compact playback is the default; the optional larger
+ * artwork layout retains its hover-control preferences.
  *
  * Polish principles applied (see make-interfaces-feel-better skill):
  *   - Concentric border radius (outer = inner + padding)
@@ -19,7 +19,7 @@
  */
 
 .spotify-control-view {
-	padding: 12px 10px;
+	padding: 10px 14px;
 	display: flex;
 	flex-direction: column;
 	gap: 12px;
@@ -37,13 +37,14 @@
 	display: none;
 	text-align: center;
 	padding: 32px 12px;
-	background: var(--background-secondary);
+	background: transparent;
 	border-radius: var(--radius-m);
 }
 .spotify-control-view .sc-empty-icon {
-	font-size: 36px;
-	margin-bottom: 8px;
-	opacity: 0.7;
+	display: flex;
+	justify-content: center;
+	margin-bottom: 16px;
+	color: var(--text-muted);
 }
 .spotify-control-view .sc-empty-text {
 	color: var(--text-muted);
@@ -462,7 +463,7 @@
 .spotify-control-view .sc-transport {
 	display: flex;
 	align-items: center;
-	justify-content: space-around;
+	justify-content: center;
 	padding: 4px 0;
 	gap: 4px;
 }
@@ -477,6 +478,9 @@
 	align-items: center;
 	justify-content: center;
 	position: relative;
+	width: 36px;
+	height: 36px;
+	box-shadow: none;
 	transition-property: color, background, scale;
 	transition-duration: 120ms;
 	transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
@@ -507,12 +511,12 @@
  * anything" — now they read as clearly toggled.
  */
 .spotify-control-view .sc-btn.is-active {
-	color: var(--text-on-accent);
-	background: var(--interactive-accent);
+	color: var(--interactive-accent);
+	background: var(--background-modifier-hover);
 }
 .spotify-control-view .sc-btn.is-active:hover {
-	color: var(--text-on-accent);
-	background: var(--interactive-accent-hover);
+	color: var(--interactive-accent);
+	background: var(--background-modifier-hover);
 }
 /* Repeat-one: small dot below the icon as Spotify's desktop app does. */
 .spotify-control-view .sc-btn.is-repeat-one::after {
@@ -524,24 +528,24 @@
 	width: 3px;
 	height: 3px;
 	border-radius: 50%;
-	background: var(--text-on-accent);
+	background: currentColor;
 }
 
 .spotify-control-view .sc-play-main {
-	background: var(--interactive-accent);
-	color: var(--text-on-accent);
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
 	border-radius: 50%;
-	width: 44px;
-	height: 44px;
-	box-shadow: var(--shadow-s);
+	width: 40px;
+	height: 40px;
+	box-shadow: none;
 	transition-property: color, background, scale, box-shadow;
 	transition-duration: 160ms;
 	transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
 }
 .spotify-control-view .sc-play-main:hover {
-	background: var(--interactive-accent-hover);
-	color: var(--text-on-accent);
-	box-shadow: var(--shadow-l);
+	background: var(--interactive-normal);
+	color: var(--text-normal);
+	box-shadow: none;
 }
 .spotify-control-view .sc-play-main:active {
 	scale: 0.96;
@@ -1342,3 +1346,127 @@
  * users can hit the duplicate copies in the transport row. (Adding them
  * to the overlay would crowd the art and the user can still seek via the
  * progress bar anyway.) */
+
+/* Compact listening surface: native typography, quiet controls, explicit navigation. */
+.spotify-control-view { container-type: inline-size; }
+.spotify-control-view .sc-tools { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.spotify-control-view .sc-tool { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 32px; height: 32px; padding: 6px; border: 0; background: transparent; box-shadow: none; color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.spotify-control-view .sc-tool svg { width: 15px; height: 15px; stroke-width: 1.75px; }
+.spotify-control-view .sc-tool:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+.spotify-control-view .sc-search-trigger { flex: 1; justify-content: flex-start; text-align: left; padding-left: 0; }
+.spotify-control-view .sc-tool.is-active { color: var(--interactive-accent); }
+.spotify-control-view .sc-like.is-active svg { fill: currentColor; }
+.spotify-control-view .sc-like { position: absolute; top: 2px; right: 0; }
+.spotify-control-view .sc-capture-action { margin-left: auto; padding-right: 0; }
+.spotify-control-view .sc-capture-action svg { width: 14px; height: 14px; }
+.spotify-control-view .sc-info { flex-shrink: 0; position: relative; padding-right: 38px; min-height: 48px; justify-content: center; }
+.spotify-control-view .sc-art-stack { max-width: 240px; }
+.spotify-control-view .sc-output-row { display: flex; flex-direction: column; align-items: stretch; gap: 8px; min-width: 0; }
+.spotify-control-view .sc-output-row .sc-device-row { min-width: 0; gap: 10px; }
+.spotify-control-view .sc-output-row .sc-device-wrap { min-width: 0; }
+.spotify-control-view .sc-output-row .sc-volume-row { gap: 10px; min-height: 24px; }
+.spotify-control-view .sc-output-row .sc-volume { width: 100%; min-width: 0; }
+.spotify-control-view .sc-device-btn { background: transparent; box-shadow: none; padding: 5px 0; height: 32px; color: var(--text-muted); }
+.spotify-control-view .sc-device-btn:hover, .spotify-control-view .sc-device-wrap.is-open .sc-device-btn { color: var(--text-normal); box-shadow: none; }
+.spotify-control-view .sc-device-popover { min-width: 220px; }
+.spotify-control-view .sc-device-dot.is-active { box-shadow: none; }
+.spotify-control-view .sc-panel-nav { display: flex; align-items: center; gap: 24px; border-bottom: 1px solid var(--background-modifier-border); }
+.spotify-control-view .sc-panel-nav .sc-btn { width: auto; min-width: 0; height: 40px; padding: 0 2px; border-radius: 0; font-size: var(--font-ui-smaller); font-weight: 500; box-shadow: none; }
+.spotify-control-view .sc-panel-nav .sc-btn::before { display: none; }
+.spotify-control-view:not(.is-hover-mode) .sc-panel-nav .sc-btn.is-active { background: transparent; color: var(--text-normal); box-shadow: inset 0 -2px var(--text-muted); }
+.spotify-control-view .sc-panel-nav .sc-btn:hover { background: transparent; color: var(--text-normal); }
+.spotify-control-view .sc-lyrics-below-slot { min-height: 0; }
+.spotify-control-view.is-compact { padding: 16px; gap: 20px; }
+.spotify-control-view.is-compact .sc-player { display: grid; align-content: start; grid-template-columns: 52px minmax(0,1fr); gap: 12px 14px; }
+.spotify-control-view.is-compact .sc-art-stack { width: 52px; height: 52px; grid-column: 1; grid-row: 1; align-self: center; }
+.spotify-control-view.is-compact .sc-art-wrap { border-radius: var(--radius-s); box-shadow: none; }
+.spotify-control-view.is-compact .sc-art-wrap::after { border-radius: inherit; }
+.spotify-control-view.is-compact .sc-info { grid-column: 2; grid-row: 1; min-width: 0; min-height: 52px; gap: 5px; }
+.spotify-control-view.is-compact .sc-like { top: 50%; transform: translateY(-50%); }
+.spotify-control-view.is-compact .sc-title { font-size: var(--font-ui-small); font-weight: 600; line-height: 1.5; }
+.spotify-control-view.is-compact .sc-artist { font-size: var(--font-ui-smaller); font-weight: 400; line-height: 1.5; }
+.spotify-control-view.is-compact .sc-album { display: none; }
+.spotify-control-view.is-compact .sc-transport { grid-column: 1 / -1; grid-row: 2; gap: 12px; margin-top: 4px; }
+.spotify-control-view.is-compact .sc-play-main { width: 44px; height: 44px; }
+.spotify-control-view.is-compact.is-episode .sc-transport { gap: 1px; }
+.spotify-control-view.is-compact .sc-seek-row { grid-column: 1 / -1; grid-row: 3; }
+.spotify-control-view.is-compact .sc-output-row { grid-column: 1 / -1; grid-row: 4; }
+.spotify-control-view.is-compact .sc-panel-nav { grid-column: 1 / -1; grid-row: 5; margin-top: 8px; }
+.spotify-control-view.is-compact .sc-lyrics-below-slot { grid-column: 1 / -1; grid-row: 6; max-height: 320px; }
+.spotify-control-view.is-compact .sc-panel-toggles, .spotify-control-view.is-compact .sc-art-progress, .spotify-control-view.is-compact .sc-art-volume-btn, .spotify-control-view.is-compact .sc-art-volume-popover { display: none; }
+.spotify-control-view.is-lyrics-below .sc-lyrics-panel, .spotify-control-view.is-lyrics-below .sc-queue-panel { border-top: 0; margin-top: 0; padding-top: 0; }
+.spotify-control-view.is-compact .sc-lyrics-padding { height: 16px; }
+.spotify-control-view.is-compact .sc-lyrics-line { padding: 8px 0; font-size: var(--font-ui-small); font-weight: 400; line-height: 1.7; opacity: 1; scale: 1; }
+.spotify-control-view.is-compact .sc-lyrics-line.is-active { font-weight: 600; color: var(--text-normal); }
+.spotify-control-view.is-compact .sc-lyrics-status { padding: 24px 8px; }
+.spotify-control-view button.sc-queue-item { width: 100%; height: auto; padding: 8px 2px; text-align: left; box-shadow: none; border: 0; background: transparent; }
+.spotify-control-view button.sc-queue-item:hover { background: var(--background-modifier-hover); }
+.spotify-control-view button.sc-queue-item:disabled { opacity: .6; }
+.spotify-control-view .sc-queue-thumb { width: 28px; height: 28px; }
+.spotify-control-view .sc-seek, .spotify-control-view .sc-volume { --slider-thumb-y: 0; --slider-thumb-y-active: 0; --slider-thumb-height-active: 8px; --slider-thumb-width-active: 8px; appearance: none; -webkit-appearance: none; height: 18px; margin: 0; padding: 0; background: transparent; box-shadow: none; border: 0; }
+.spotify-control-view .sc-seek::-webkit-slider-runnable-track, .spotify-control-view .sc-volume::-webkit-slider-runnable-track { height: 2px; border-radius: 1px; background: linear-gradient(to right, var(--text-muted) var(--sc-range-fill,0%), var(--background-modifier-border) var(--sc-range-fill,0%)); }
+.spotify-control-view .sc-seek::-webkit-slider-thumb, .spotify-control-view .sc-volume::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 8px; height: 8px; top: 0; margin-top: -3px; border: 0; border-radius: 50%; background: var(--text-normal); box-shadow: none; }
+.spotify-control-view .sc-time { min-width: 28px; font-size: 10px; color: var(--text-faint); }
+.spotify-control-view.is-action-pending .sc-seek-row { opacity: .65; }
+.spotify-control-view .sc-tool:focus-visible, .spotify-control-view .sc-btn:focus-visible, .sc-search-actions button:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+.spotify-control-view .sc-local-status { height: auto; white-space: normal; text-align: left; line-height: 1.5; padding: 8px 10px; font-size: var(--font-ui-smaller); color: var(--text-muted); background: var(--background-modifier-hover); box-shadow: none; }
+
+/* Search behaves like an Obsidian palette, with secondary actions on the active row. */
+.sc-search-modal { --modal-width: 580px; }
+.sc-search-item { flex-wrap: nowrap; min-height: 48px; padding: 6px 4px; gap: 10px; }
+.sc-search-thumb { width: 32px; height: 32px; }
+.sc-search-body { min-width: 0; flex: 1; }
+.sc-search-kind { display: none; }
+.sc-search-actions { display: flex; gap: 2px; flex-shrink: 0; opacity: 0; }
+.sc-search-item:hover .sc-search-actions, .sc-search-item:focus-within .sc-search-actions, .sc-search-item.is-selected .sc-search-actions { opacity: 1; }
+.sc-search-actions button { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 6px; box-shadow: none; background: transparent; border: 0; color: var(--text-muted); }
+.sc-search-actions button:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+.sc-search-actions svg { width: 15px; height: 15px; }
+
+/* Pins and setup use rows and progressive disclosure instead of permanent forms. */
+.modal.sc-music-modal, .modal.sc-listening-modal { width: 480px; max-width: calc(100% - 32px); }
+.sc-music-modal .sc-section-label, .sc-listening-modal .sc-section-label { font-size: var(--font-ui-smaller); font-weight: 600; color: var(--text-muted); margin: 24px 0 8px; }
+.sc-muted-copy { color: var(--text-muted); font-size: var(--font-ui-smaller); line-height: 1.6; margin: 8px 0 12px; }
+.sc-music-search { width: 100%; text-align: left; justify-content: flex-start; color: var(--text-muted); box-shadow: none; background: var(--background-modifier-hover); }
+.sc-music-row { display: flex; align-items: center; gap: 8px; border-radius: var(--radius-s); }
+.sc-music-row:hover { background: var(--background-modifier-hover); }
+.sc-music-modal .sc-music-choice { display: flex; align-items: center; justify-content: flex-start; flex: 1; min-width: 0; gap: 12px; height: auto; padding: 10px 4px; text-align: left; background: transparent; box-shadow: none; border: 0; font-weight: 400; }
+.sc-music-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.sc-music-kind { display: flex; color: var(--text-muted); }
+.sc-music-kind svg { width: 18px; height: 18px; }
+.sc-music-modal .sc-music-pin { color: var(--text-faint); background: transparent; box-shadow: none; border: 0; padding: 8px; height: 32px; opacity: 0; }
+.sc-music-row:hover .sc-music-pin, .sc-music-row:focus-within .sc-music-pin { opacity: 1; }
+.sc-music-pin svg { width: 14px; height: 14px; }
+.sc-pin-details, .sc-soloist-setup { margin-top: 16px; padding: 8px 0; border-top: 1px solid var(--background-modifier-border); }
+.sc-pin-details summary, .sc-soloist-setup summary { cursor: pointer; color: var(--text-muted); font-size: var(--font-ui-smaller); padding: 4px 0; }
+.sc-setup-field.setting-item { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 0; border: 0; }
+.sc-setup-field .setting-item-info { margin: 0; }
+.sc-setup-field .setting-item-control { width: 100%; }
+.sc-setup-field input { width: 100%; }
+.sc-listening-modal .setting-item { padding: 12px 0; }
+.sc-listening-modal .setting-item-name { font-size: var(--font-ui-small); }
+.sc-listening-modal .setting-item-description { font-size: var(--font-ui-smaller); }
+.sc-soloist-status { position: relative; padding-left: 15px; color: var(--text-muted); font-size: var(--font-ui-smaller); line-height: 1.5; }
+.sc-soloist-status::before { content: ''; position: absolute; left: 0; top: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--text-faint); }
+.sc-soloist-status[data-phase=ready]::before { background: var(--color-green); }
+.sc-soloist-status[data-phase=error]::before { background: var(--color-red); }
+.sc-soloist-actions { margin: 14px 0; }
+.sc-build-version { font-size: 11px; color: var(--text-faint); overflow-wrap: anywhere; }
+.sc-build-version:empty { display: none; }
+.sc-listening-modal .sc-settings-link { margin-top: 12px; padding: 0; color: var(--text-muted); background: transparent; box-shadow: none; border: 0; font-size: var(--font-ui-smaller); }
+.sc-settings-link:hover { color: var(--text-normal); }
+
+@container (max-width: 250px) {
+	.spotify-control-view .sc-capture-action span { display: none; }
+	.spotify-control-view .sc-transport { gap: 0; }
+}
+.is-mobile .spotify-control-view .sc-tool { min-width: 40px; height: 44px; }
+.is-mobile .spotify-control-view .sc-btn { min-width: 40px; min-height: 44px; }
+.is-mobile .spotify-control-view .sc-seek, .is-mobile .spotify-control-view .sc-volume { height: 28px; }
+.is-mobile .spotify-control-view .sc-panel-nav .sc-btn { min-width: 44px; }
+.is-mobile .sc-search-actions { opacity: 1; }
+.is-mobile .sc-search-actions button { width: 40px; height: 44px; }
+.is-mobile .sc-music-pin { opacity: 1; min-width: 40px; min-height: 44px; }
+@media (prefers-reduced-motion: reduce) {
+	.spotify-control-view .sc-icon, .spotify-control-view .sc-btn, .spotify-control-view .sc-lyrics-line { transition: none; }
+}

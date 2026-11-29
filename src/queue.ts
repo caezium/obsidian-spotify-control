@@ -22,6 +22,7 @@ export interface QueueItem {
 	imageUrl: string | null;
 	durationMs: number;
 	kind: 'track' | 'episode';
+	pending?: boolean;
 }
 
 export interface QueueSnapshot {
@@ -41,6 +42,24 @@ export type QueueFetcher = () => Promise<{ status: number; json?: unknown }>;
 
 export class QueueService {
 	private fetcher: QueueFetcher;
+	private pending = new Map<number, QueueItem>();
+	private sequence = 0;
+	addPending(item: QueueItem): number {
+		const id = ++this.sequence;
+		this.pending.set(id, { ...item, pending: true });
+		return id;
+	}
+	finishPending(id: number) {
+		this.pending.delete(id);
+		if (this.cache) this.cache = { ...this.cache, fetchedAt: 0 };
+	}
+	peek(): QueueSnapshot | null {
+		if (!this.cache && !this.pending.size) return null;
+		return this.withPending(this.cache ?? { upcoming: [], currentTrackUri: null, fetchedAt: 0 });
+	}
+	withPending(snapshot: QueueSnapshot): QueueSnapshot {
+		return { ...snapshot, upcoming: [...this.pending.values(), ...snapshot.upcoming] };
+	}
 	private cache: QueueSnapshot | null = null;
 	private inflight: Promise<QueueSnapshot> | null = null;
 
@@ -69,15 +88,15 @@ export class QueueService {
 			this.cache &&
 			Date.now() - this.cache.fetchedAt < CACHE_TTL_MS
 		) {
-			return this.cache;
+			return this.withPending(this.cache);
 		}
-		if (this.inflight) return this.inflight;
+		if (this.inflight) return this.withPending(await this.inflight);
 		this.inflight = this.fetch(currentTrackUri ?? null).then((snap) => {
 			this.cache = snap;
 			this.inflight = null;
 			return snap;
 		});
-		return this.inflight;
+		return this.withPending(await this.inflight);
 	}
 
 	clear() {
